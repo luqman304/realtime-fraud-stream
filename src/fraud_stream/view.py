@@ -154,7 +154,7 @@ class View:
         with self.lock:
             now = int(time.time())
             last = [b for s, b in self.seconds.items() if s >= now - 60]
-            delays = [d for b in self.seconds.values() for d in b["live"]]
+            delays = [d for b in last for d in b["live"]]
             t = self.totals
             latest = next(reversed(self.payments.values()), None)
             return {

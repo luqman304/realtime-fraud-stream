@@ -44,7 +44,6 @@ jobs:
       - run: docker build -q -t stream .
       - run: docker build -q -t dashboard -f Dockerfile.dashboard .
       - run: docker run -d --name stream --memory 512m --memory-swap 512m --cpus 0.1 -p 8000:8000 stream
-      - run: sleep 20 && test "$(docker inspect stream --format '{{.State.Status}}')" = running
       - run: python tools/watch_container.py http://localhost:8000 results/small_container.json
       - if: always()
         run: |

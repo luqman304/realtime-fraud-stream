@@ -37,14 +37,16 @@ def wait(what: str, ready, limit: float) -> dict:
 
 def main() -> None:
     out = {}
-    wait("first score", lambda s: s["scored"] > 0, 240)
+    wait("first score", lambda s: s["scored"] > 0, 120)
     out["first_score_after_s"] = round(time.time() - START)
     wait("caught up with the clock", lambda s: s["waiting"] < 10 and s["delay_payments"] > 5, 300)
     out["caught_up_after_s"] = round(time.time() - START)
-    time.sleep(60)
+    time.sleep(65)  # /stats covers the last minute, so nothing from the start is in it
     s = call("/stats")
     out["steady"] = {k: s[k] for k in ("per_second", "delay_ms", "delay_under_1s", "delay_payments")}
     print("steady", out["steady"], flush=True)
+    for b in call("/timeline"):  # the start is in here, and any later stall would be too
+        print(f"  {time.time() - b['at']:4.0f} s ago  median {b['median']}  p95 {b['p95']}  waiting {b['waiting']}")
     for what, limit in (("crash", 90), ("burst", 180), ("broken-message", 60), ("bad-feed", 120)):
         before, t = call("/stats"), time.time()
         call(f"/experiments/{what}", "POST")
@@ -63,6 +65,8 @@ def main() -> None:
         Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
     kept = (s["skipped"], s["answered_twice"], s["rejected"]) == (0, 0, 3)
+    if out["steady"]["delay_under_1s"] < 0.99:
+        sys.exit("scoring takes longer than a second")
     if not kept or not any("feed alarm:" in e for e in events):
         sys.exit("a promise was broken")
 

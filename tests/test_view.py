@@ -1,3 +1,5 @@
+import time
+
 from fraud_stream import config as c
 from fraud_stream.messages import pack
 from fraud_stream.view import View
@@ -54,3 +56,11 @@ def test_the_path_of_the_money():
     p = v.payment(3)
     assert p["links"] == [[2, 3], [1, 2]] and [n["back"] for n in p["nodes"]] == [0, 1, 2]
     assert v.payment(12345) is None
+
+
+def test_the_delay_covers_only_the_last_minute():
+    v, now = View(), time.time() * 1000
+    v.apply(c.SCORES, score(0, sent_at=now - 200_000), now - 120_000)  # a slow one, two minutes ago
+    v.apply(c.SCORES, score(1, sent_at=now - 30), now)
+    assert v.stats()["delay_ms"]["p99"] < 100 and v.stats()["delay_payments"] == 1
+    assert len(v.timeline()) == 2  # the chart still shows it

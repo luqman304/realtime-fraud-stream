@@ -98,7 +98,7 @@ def live() -> None:
                 help="Average over the last minute, without the catch-up after a start")
     k[1].metric("Median delay", number(s["delay_ms"]["p50"], " ms"),
                 help="From the moment a payment is sent to the moment its committed score can be read, "
-                     f"over the last ten minutes ({s['delay_payments']:,} payments)")
+                     f"over the last minute ({s['delay_payments']:,} payments)")
     k[2].metric("95% faster than", number(s["delay_ms"]["p95"], " ms"))
     k[3].metric("Waiting", number(s["waiting"]), help="Payments on the topic without a committed score")
     k[4].metric("Alerts", number(s["alerts"]), help=f"Out of {s['scored']:,} payments since the stream started")

@@ -63,7 +63,8 @@ def healthz() -> dict:
 
 @app.get("/stats")
 def stats() -> dict:
-    """Speed, delay and backlog. ``delay_ms`` runs from the payment being sent to its result being readable."""
+    """Speed, delay and backlog. ``delay_ms`` runs from the payment being sent to its result being readable,
+    over the last minute; ``/timeline`` has the last ten."""
     return view.stats()
 
 
