@@ -90,9 +90,10 @@ def live() -> None:
         st.warning("The stream is not answering. Trying again.")
         st.session_state.awake = False
         return
+    alarm = st.empty()  # always there, so that the charts below keep their place when the alarm goes on
     if s["feed_alarm"]:
-        st.warning(f"**Feed alarm.** {s['columns_out_of_range']:.0%} of the columns are outside the range seen in "
-                   "training. Something upstream is probably broken, so the fraud scores cannot be trusted now.")
+        alarm.warning(f"**Feed alarm.** {s['columns_out_of_range']:.0%} of the columns are outside the range seen in "
+                      "training. Something upstream is probably broken, so the fraud scores cannot be trusted now.")
     k = st.columns(6)
     k[0].metric("Payments per second", f"{s['per_second']:.1f}",
                 help="Average over the last minute, without the catch-up after a start")
