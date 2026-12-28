@@ -55,7 +55,7 @@ class View:
         self._answered(m["offset"])
         m["delay_ms"] = round(seen_ms - m["sent_at"], 1)
         bucket = self._bucket(seen_ms)
-        bucket["scored"] += 1
+        bucket["scored"] += kind != "catch-up"
         if kind in ("live", "burst"):
             bucket[kind].append(m["delay_ms"])
         self._feed_check(m["out_of_range"], seen_ms)

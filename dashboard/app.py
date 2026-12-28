@@ -17,6 +17,7 @@ REPO = "https://github.com/luqman304/realtime-fraud-stream"
 PARIS = ZoneInfo("Europe/Paris")
 
 st.set_page_config(page_title="Live fraud alerts", layout="wide")
+st.html("<style>.block-container{padding-top:2.5rem;max-width:1240px}</style>")
 DARK = st.context.theme.type == "dark"
 BLUE, ORANGE = ("#338ced", "#e76624") if DARK else ("#257de0", "#f47230")
 RED, GREY = ("#eb6263", "#7a7a7a") if DARK else ("#d03b3b", "#a3a3a3")
@@ -68,7 +69,8 @@ def line_chart(df: pd.DataFrame, series: dict[str, tuple[str, str]], unit: str) 
     long["name"] = long["key"].map({k: v[0] for k, v in series.items()})
     scale = alt.Scale(domain=[v[0] for v in series.values()], range=[v[1] for v in series.values()])
     legend = alt.Legend(title=None, orient="top", symbolType="stroke") if len(series) > 1 else None
-    x = alt.X("at:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, tickCount=5))
+    every_two_minutes = {"interval": "minute", "step": 2}
+    x = alt.X("at:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, tickCount=every_two_minutes))
     y = alt.Y("value:Q", title=unit, axis=alt.Axis(tickCount=4), scale=alt.Scale(zero=True))
     lines = alt.Chart(long).mark_line(strokeWidth=2, interpolate="monotone").encode(
         x, y, alt.Color("name:N", scale=scale, legend=legend))
@@ -90,15 +92,16 @@ def live() -> None:
         st.session_state.awake = False
         return
     if s["feed_alarm"]:
-        st.warning(f"**Feed alarm.** {s['unusual_share']:.0%} of the latest payments look unlike anything in the "
-                   "training data. Something upstream is probably broken, so fraud scores cannot be trusted now.")
+        st.warning(f"**Feed alarm.** {s['columns_out_of_range']:.0%} of the columns are outside the range seen in "
+                   "training. Something upstream is probably broken, so the fraud scores cannot be trusted now.")
     k = st.columns(6)
-    k[0].metric("Payments per second", f"{s['per_second']:.1f}", help="Average over the last minute")
-    k[1].metric("Payment to result, median", number(s["delay_ms"]["p50"], " ms"),
+    k[0].metric("Payments per second", f"{s['per_second']:.1f}",
+                help="Average over the last minute, without the catch-up after a start")
+    k[1].metric("Median delay", number(s["delay_ms"]["p50"], " ms"),
                 help="From the moment a payment is sent to the moment its committed score can be read, "
                      f"over the last ten minutes ({s['delay_payments']:,} payments)")
-    k[2].metric("95% are faster than", number(s["delay_ms"]["p95"], " ms"))
-    k[3].metric("Waiting to be scored", number(s["waiting"]), help="Payments on the topic without a committed score")
+    k[2].metric("95% faster than", number(s["delay_ms"]["p95"], " ms"))
+    k[3].metric("Waiting", number(s["waiting"]), help="Payments on the topic without a committed score")
     k[4].metric("Alerts", number(s["alerts"]), help=f"Out of {s['scored']:,} payments since the stream started")
     k[5].metric("Lost or scored twice", number(s["skipped"] + s["answered_twice"]),
                 help="Every payment must get exactly one answer. Kill the scorer below and watch this number.")
@@ -139,7 +142,7 @@ def experiments() -> None:
     choices = {
         "crash": ("Kill the scorer", "Stops the scoring process halfway through its work. Another one starts, rebuilds "
                                      "its memory from Kafka and continues at the first payment without a result."),
-        "burst": ("Send 1,000 at once", "Shows the queue build up and drain."),
+        "burst": ("Send 1,000 at once", "The queue builds up and drains, and the payments behind it wait longer."),
         "bad-feed": ("Break the feed", "Sends 300 payments whose columns are shifted by one. The fraud model does not "
                                        "notice, the feed alarm should."),
         "broken-message": ("Send unreadable messages", "They are set aside with a reason, and scoring goes on."),
@@ -163,7 +166,7 @@ def follow_the_money() -> None:
             st.info("No alert with earlier payments yet.")
             return
         c = st.columns([3, 1], vertical_alignment="bottom")
-        names = {a["tx_id"]: f"{a['tx_id']}, score {a['fraud']:.2f}, from {a['parents']} payments" for a in alerts}
+        names = {a["tx_id"]: f"{a['tx_id']}, score {a['fraud']:.2f}, spends from {a['parents']}" for a in alerts}
         chosen = c[0].selectbox("Alert", list(names), format_func=names.get)
         c[1].button("Load newer alerts", width="stretch")
         p = get(f"/payments/{chosen}")
@@ -216,7 +219,7 @@ def accuracy() -> None:
                "topic a minute after the payment, and the models never see them.")
 
     st.markdown("#### On all 67,504 payments the models were not trained on")
-    order = ["Served blend at the alert level", "Served blend", "Random forest, arrival-time columns",
+    order = ["Served blend", "Random forest, arrival-time columns",
              "GraphSAGE, arrival-time graph", "Original GraphSAGE, dropped into the stream",
              "Original GraphSAGE, whole graph visible"]
     rows = []
@@ -253,18 +256,22 @@ def accuracy() -> None:
     with st.expander("The numbers behind the chart"):
         st.dataframe(r.rename(columns={"period": "Period", "fraud": "Known fraud payments"}), hide_index=True)
 
-    iso = m["isolation"]
-    st.markdown("#### Why the isolation forest does not vote")
-    broken = iso["unusual_share_when_broken"]
+    low = m["lower_level"]
+    st.markdown("#### Two ideas that failed")
     st.markdown(
-        f"An isolation forest looks for payments unlike the rest. Here that finds fraud worse than guessing: average "
-        f"precision {iso['fraud_pr_auc']:.2f}, where guessing gives {iso['fraud_base_rate']:.2f}, because fraud in "
-        "this data looks more ordinary than legal payments. So it has another job: watching the feed. Normally "
-        f"about {sum(iso['unusual_share_by_period'].values()) / len(iso['unusual_share_by_period']):.1%} of payments "
-        f"count as unusual. When the columns arrive shifted by one it is {broken['columns shifted by one']:.0%}.")
-    st.dataframe(pd.DataFrame([{"What is broken": k[0].upper() + k[1:], "Payments marked unusual": v}
-                               for k, v in broken.items()]), hide_index=True, width="content",
-                 column_config={"Payments marked unusual": pct})
+        f"**A lower alert level.** An alert needs a score of {m['alert_at']}. On the validation periods a level of "
+        f"{low['level']} looked safe: {low['precision_on_validation']:.0%} of its alerts were right. On the later "
+        f"periods it was {low['precision']:.0%}, so the level stayed where it was.")
+    iso, feed = m["isolation"], m["feed_check"]
+    st.markdown(
+        f"**An isolation forest.** It looks for payments unlike the rest. Here it finds fraud worse than guessing "
+        f"(average precision {iso['fraud_average_precision']:.2f}, guessing gives {iso['fraud_base_rate']:.2f}), "
+        "because fraud in this data looks more ordinary than legal payments. It also loses to a simple check of the "
+        "column ranges at noticing a broken feed. Its score is computed and shown, and decides nothing.")
+    st.dataframe(pd.DataFrame([{"What is wrong with the feed": k[0].upper() + k[1:], "Column ranges": v["columns"],
+                                "Isolation forest": v["isolation_forest"]} for k, v in feed.items()]),
+                 hide_index=True, width="content", column_config={"Column ranges": pct, "Isolation forest": pct})
+    st.caption("Share of windows of 300 payments that raise the alarm.")
 
 
 def how() -> None:
@@ -277,7 +284,7 @@ spends from. When it reaches the end it starts again.
 1. The producer writes it to the Kafka topic `payments`.
 2. The scorer checks it. A message it cannot read goes to `rejected` with the reason.
 3. A graph neural network (GraphSAGE) and a random forest score it, from its own 93 columns and the earlier payments
-   it gets its money from. Their average is the fraud score.
+   it gets its money from. The fraud score is a weighted average of the two.
 4. The result goes to `scores`, and to `alerts` when it is high enough, in the same Kafka transaction that records
    the payment as done. If the scorer dies in between, all of it is undone and the payment is scored again.
 5. A minute later the real outcome arrives on `outcomes`, and the page counts whether the alert was right.

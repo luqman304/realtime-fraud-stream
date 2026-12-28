@@ -28,7 +28,8 @@ BURST, BAD_FEED = 1000, 300
 def create_topics() -> None:
     """Every process calls this when it starts, so none has to wait for another."""
     settings = {"retention.ms": str(c.RETENTION_MS)}
-    made = AdminClient(c.kafka()).create_topics([NewTopic(t, n, 1, config=settings) for t, n in c.TOPICS.items()])
+    admin = AdminClient(c.kafka())  # kept in a variable: without it the answers never arrive
+    made = admin.create_topics([NewTopic(t, n, 1, config=settings) for t, n in c.TOPICS.items()])
     for f in made.values():
         try:
             f.result(60)
