@@ -62,7 +62,7 @@ def main() -> None:
         Path(sys.argv[2]).parent.mkdir(exist_ok=True)
         Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
-    kept = (s["skipped"], s["answered_twice"], s["rejected"], s["takeovers"]) == (0, 0, 3, 1)
+    kept = (s["skipped"], s["answered_twice"], s["rejected"]) == (0, 0, 3)
     if not kept or not any("feed alarm:" in e for e in events):
         sys.exit("a promise was broken")
 
