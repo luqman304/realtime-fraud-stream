@@ -40,6 +40,7 @@ class View:
         self.feed_limit = feed_limit
         self.out_of_range = 0.0
         self.feed_alarm = False
+        self.period: int | None = None  # of the replay; experiments do not count
         self.scorer: tuple | None = None
         self.last_score_ms = 0.0
         self.started = time.time()
@@ -59,6 +60,8 @@ class View:
         m["delay_ms"] = round(seen_ms - m["sent_at"], 1)
         bucket = self._bucket(seen_ms)
         bucket["scored"] += kind != "catch-up"
+        if kind in ("live", "catch-up"):
+            self.period = int(m["period"].split("-")[1])
         if kind in ("live", "burst"):
             bucket[kind].append(m["delay_ms"])
         self._feed_check(m["out_of_range"], seen_ms)
@@ -156,7 +159,6 @@ class View:
             last = [b for s, b in self.seconds.items() if s >= now - 60]
             delays = [d for b in last for d in b["live"]]
             t = self.totals
-            latest = next(reversed(self.payments.values()), None)
             return {
                 "scored": t["scored"], "alerts": t["alerts"], "rejected": t["rejected"],
                 "per_second": round(sum(b["scored"] for b in last) / 60, 2),
@@ -166,7 +168,7 @@ class View:
                 "skipped": max(self.ahead) + 1 - self.next - len(self.ahead) if self.ahead else 0,
                 "answered_twice": t["answered_twice"], "takeovers": t["takeovers"],
                 "columns_out_of_range": self.out_of_range,
-                "feed_alarm": self.feed_alarm, "period": latest["period"] if latest else None,
+                "feed_alarm": self.feed_alarm, "period": self.period,
                 "running_for_s": round(time.time() - self.started),
             }
 

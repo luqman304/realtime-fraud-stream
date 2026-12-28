@@ -107,9 +107,8 @@ def live() -> None:
                 help="Every payment must get exactly one answer. Kill the scorer with the button above and watch.")
 
     if s["period"]:
-        period = int(s["period"].split("-")[1])
-        note = f"Now sending period {period} of periods 35 to 49."
-        if period >= 43:
+        note = f"Now sending period {s['period']} of periods 35 to 49."
+        if s["period"] >= 43:
             note += " From period 43 on the models miss almost all fraud. The Accuracy tab shows why."
         if s["running_for_s"] < 90:
             note += " The stream has just started: the delay still counts payments that waited for Kafka to start."
