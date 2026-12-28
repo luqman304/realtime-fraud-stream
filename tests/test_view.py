@@ -6,7 +6,7 @@ from fraud_stream.view import View
 def score(offset, tx=None, **more):
     return pack({"tx_id": tx or offset, "period": "0-35", "offset": offset, "sent_at": 1000.0, "kind": "live",
                  "fraud": 0.1, "graph": 0.1, "forest": 0.1, "novelty": 0.4, "alert": False, "out_of_range": 0.0,
-                 "parents": [], "missing_parents": 0, "by": "s"} | more)
+                 "parents": [], "missing_parents": 0, "by": "s", "by_pid": 1} | more)
 
 
 def test_skipped_and_double_answers_are_counted():
@@ -18,6 +18,13 @@ def test_skipped_and_double_answers_are_counted():
     assert (s["skipped"], s["answered_twice"]) == (1, 1)
     v.apply(c.REJECTED, pack({"reason": "x", "offset": 2}), 1100.0)
     assert v.stats()["skipped"] == 0
+
+
+def test_a_takeover_is_noticed_once():
+    v = View()
+    for i, pid in enumerate([1, 1, 2, 2]):
+        v.apply(c.SCORES, score(i, by_pid=pid), 1000.0 + 500 * i)
+    assert v.stats()["takeovers"] == 1 and "0.5 s" in v.events[0]["text"]
 
 
 def test_a_payment_is_judged_once_whichever_arrives_first():

@@ -39,7 +39,7 @@ def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
     reader = Consumer(c.kafka(**{"group.id": "rebuild", "enable.auto.commit": False,
                                  "isolation.level": "read_committed", "enable.partition.eof": True}))
     try:
-        start, _ = reader.get_watermark_offsets(TopicPartition(partition.topic, partition.partition), timeout=20)
+        start, _ = c.first_and_next(reader, partition.topic)
         if partition.offset in (OFFSET_INVALID, OFFSET_BEGINNING) or partition.offset < 0:
             return start, 0
         models.reset()
@@ -79,6 +79,7 @@ class Service:
             "transaction.timeout.ms": 30_000}))
         self.control = Consumer(c.kafka(**{"group.id": f"control-{self.name}-{socket.gethostname()}",
                                            "auto.offset.reset": "latest", "enable.auto.commit": False}))
+        self.pid = int(now_ms())  # which start of the scorer this is
         self.crash = False
         self.running = True
         self.owner = False
@@ -131,7 +132,7 @@ class Service:
                 "graph": round(s.graph, 6), "forest": round(s.forest, 6), "novelty": round(s.novelty, 6),
                 "alert": s.fraud >= self.models.alert_at,
                 "parents": p["parents"], "missing_parents": s.missing_parents, "model_ms": round(model_ms, 3),
-                "by": self.name, "out_of_range": round(self.out_of_range, 4),
+                "by": self.name, "by_pid": self.pid, "out_of_range": round(self.out_of_range, 4),
             }
             key, body = str(p["tx_id"]), pack(out)
             self.producer.produce(c.SCORES, body, key)
@@ -145,6 +146,7 @@ class Service:
             self.producer.flush(5)
             log.warning("crash requested: dying in the middle of a transaction of %s payments", len(batch))
             os.kill(os.getpid(), signal.SIGKILL)
+            os._exit(137)  # process number 1 of a container ignores its own signal
         last = batch[-1]
         self.producer.send_offsets_to_transaction(
             [TopicPartition(last.topic(), last.partition(), last.offset() + 1)],

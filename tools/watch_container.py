@@ -50,8 +50,9 @@ def main() -> None:
         call(f"/experiments/{what}", "POST")
         time.sleep(3)
         extra = {"burst": 1000, "bad-feed": 300}.get(what, 5)
-        s = wait(f"{what}: recovered", lambda s, b=before, e=extra: s["scored"] >= b["scored"] + e
-                 and s["waiting"] < 10, limit)
+        crashes = int(what == "crash")  # a crash only counts when another scorer has taken over
+        s = wait(f"{what}: recovered", lambda s, b=before, e=extra, k=crashes: s["scored"] >= b["scored"] + e
+                 and s["waiting"] < 10 and s["takeovers"] >= b["takeovers"] + k, limit)
         out[what] = {"recovered_after_s": round(time.time() - t), "skipped": s["skipped"],
                      "answered_twice": s["answered_twice"], "rejected": s["rejected"]}
     events = [e["text"] for e in call("/events")["events"]]
@@ -61,7 +62,8 @@ def main() -> None:
         Path(sys.argv[2]).parent.mkdir(exist_ok=True)
         Path(sys.argv[2]).write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
-    if s["skipped"] or s["answered_twice"] or s["rejected"] != 3 or not any("feed alarm:" in e for e in events):
+    kept = (s["skipped"], s["answered_twice"], s["rejected"], s["takeovers"]) == (0, 0, 3, 1)
+    if not kept or not any("feed alarm:" in e for e in events):
         sys.exit("a promise was broken")
 
 

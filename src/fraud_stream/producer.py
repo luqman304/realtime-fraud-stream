@@ -87,7 +87,7 @@ class Replay:
         """The position of the last scheduled payment on the topic, so that a restart continues after it."""
         reader = Consumer(c.kafka(**{"group.id": "producer-position", "enable.auto.commit": False}))
         try:
-            low, high = reader.get_watermark_offsets(TopicPartition(c.PAYMENTS, 0), timeout=20)
+            low, high = c.first_and_next(reader, c.PAYMENTS)
             at = max(low, high - 3 * BURST)
             if at >= high:
                 return None

@@ -126,7 +126,7 @@ def live() -> None:
             "Fraud score": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.2f"),
             "Spends from": st.column_config.NumberColumn(help="How many earlier payments its money comes from")})
     else:
-        left.info("No alert yet. About one payment in a hundred raises one.")
+        left.info("No alert yet.")
     right.markdown("**What happened**")
     for e in events["events"][:7]:
         right.markdown(f"{clock(e['at'])} &nbsp; {e['text'][0].upper() + e['text'][1:]}")

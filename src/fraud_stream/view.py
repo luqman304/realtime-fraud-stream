@@ -12,7 +12,7 @@ from collections import Counter, OrderedDict, deque
 
 import numpy as np
 import orjson
-from confluent_kafka import Consumer, KafkaException, TopicPartition
+from confluent_kafka import Consumer, TopicPartition
 
 from . import config as c
 from .messages import now_ms
@@ -40,6 +40,8 @@ class View:
         self.feed_limit = feed_limit
         self.out_of_range = 0.0
         self.feed_alarm = False
+        self.scorer: tuple | None = None
+        self.last_score_ms = 0.0
         self.started = time.time()
 
     # --- building the view
@@ -52,6 +54,7 @@ class View:
         kind = m["kind"]
         self.totals["scored"] += 1
         self.totals[kind] += 1
+        self._who(m, seen_ms)
         self._answered(m["offset"])
         m["delay_ms"] = round(seen_ms - m["sent_at"], 1)
         bucket = self._bucket(seen_ms)
@@ -69,6 +72,17 @@ class View:
             while len(self.payments) > KEEP:
                 self.payments.popitem(last=False)
         self._judge(m["tx_id"])
+
+    def _who(self, m: dict, seen_ms: float) -> None:
+        """Notice when another scoring process has taken over."""
+        who = (m["by"], m["by_pid"])
+        if self.scorer != who:
+            if self.scorer is not None:
+                gap = (seen_ms - self.last_score_ms) / 1000
+                self.totals["takeovers"] += 1
+                self.note(f"a new scorer took over, {gap:.1f} s after the last result of the old one", seen_ms)
+            self.scorer = who
+        self.last_score_ms = seen_ms
 
     def begin(self, offset: int) -> None:
         self.first = self.next = offset
@@ -150,7 +164,7 @@ class View:
                 "delay_ms": _percentiles(delays), "delay_payments": len(delays),
                 "delay_under_1s": round(float(np.mean(np.array(delays) < 1000)), 4) if delays else None,
                 "skipped": max(self.ahead) + 1 - self.next - len(self.ahead) if self.ahead else 0,
-                "answered_twice": t["answered_twice"],
+                "answered_twice": t["answered_twice"], "takeovers": t["takeovers"],
                 "columns_out_of_range": self.out_of_range,
                 "feed_alarm": self.feed_alarm, "period": latest["period"] if latest else None,
                 "running_for_s": round(time.time() - self.started),
@@ -227,12 +241,9 @@ def follow(view: View, stop: threading.Event) -> None:
     consumer = Consumer(c.kafka(**{"group.id": f"view-{time.time()}", "enable.auto.commit": False,
                                    "isolation.level": "read_committed", "fetch.wait.max.ms": 50}))
     topics = (c.SCORES, c.OUTCOMES, c.REJECTED)
-    while view.first is None:
-        try:
-            view.begin(consumer.get_watermark_offsets(TopicPartition(c.PAYMENTS, 0), timeout=20)[0])
-        except KafkaException as e:  # a topic that was created a moment ago has no leader yet
-            log.warning("waiting for the topics: %s", e)
-            time.sleep(0.5)
+    view.begin(c.first_and_next(consumer, c.PAYMENTS)[0])
+    for t in topics:
+        c.first_and_next(consumer, t)
     consumer.assign([TopicPartition(t, 0, 0) for t in topics])
     while not stop.is_set():
         first = consumer.poll(0.25)

@@ -5,6 +5,7 @@ x-part: &part
   environment: &env { KAFKA_BOOTSTRAP: "kafka:19092", RATE: "${RATE:-5}" }
   depends_on: { kafka: { condition: service_healthy } }
   restart: unless-stopped
+  init: true
 
 services:
   kafka:
