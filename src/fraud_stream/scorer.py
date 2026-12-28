@@ -46,7 +46,7 @@ def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
         reader.assign([TopicPartition(partition.topic, partition.partition, start)])
         read, position = 0, start
         while position < partition.offset:
-            for m in reader.consume(500, timeout=1.0):
+            for m in reader.consume(500, timeout=0.1):
                 if m.error():  # end of the partition: everything there is has been read
                     position = partition.offset
                     continue

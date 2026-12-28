@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -25,13 +27,22 @@ last_run: dict[str, float] = {}
 control: Producer | None = None
 
 
+def or_die(job) -> None:
+    """A reader that stopped would leave a page that looks fine and never changes. Better to be started again."""
+    try:
+        job(view, stop)
+    except Exception:
+        logging.getLogger("api").exception("%s stopped", job.__name__)
+        os._exit(1)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global control
     create_topics()
     control = Producer(c.kafka(**{"client.id": "api"}))
     for job in (follow, watch_lag):
-        threading.Thread(target=job, args=(view, stop), daemon=True).start()
+        threading.Thread(target=or_die, args=(job,), daemon=True).start()
     yield
     stop.set()
 

@@ -68,7 +68,7 @@ def line_chart(df: pd.DataFrame, series: dict[str, tuple[str, str]], unit: str) 
     long = df.melt("at", list(series), "key", "value").dropna()
     long["name"] = long["key"].map({k: v[0] for k, v in series.items()})
     scale = alt.Scale(domain=[v[0] for v in series.values()], range=[v[1] for v in series.values()])
-    legend = alt.Legend(title=None, orient="top", symbolType="stroke") if len(series) > 1 else None
+    legend = alt.Legend(title=None, orient="top", symbolType="stroke", labelLimit=400) if len(series) > 1 else None
     x = alt.X("at:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, tickCount=5))
     y = alt.Y("value:Q", title=unit, axis=alt.Axis(tickCount=4), scale=alt.Scale(zero=True))
     lines = alt.Chart(long).mark_line(strokeWidth=2, interpolate="monotone").encode(
@@ -181,8 +181,7 @@ def follow_the_money() -> None:
     nodes["score"] = nodes["fraud"].map("{:.2f}".format)
     nodes["outcome"] = [{True: "Fraud", False: "Legal"}.get(t, "Not known") for t in nodes["truth"]]
     at = nodes.set_index("tx_id")[["back", "place"]]
-    links = pd.DataFrame([{"x": -at.back[a], "y": at.place[a], "x2": -at.back[b], "y2": at.place[b]}
-                          for a, b in p["links"]])
+    ends = [{"link": i, "x": -at.back[t], "place": at.place[t]} for i, pair in enumerate(p["links"]) for t in pair]
     nodes["x"] = -nodes["back"]
     steps = "datum.value == 0 ? 'the alert' : -datum.value + (datum.value == -1 ? ' step back' : ' steps back')"
     x = alt.X("x:Q", title=None, scale=alt.Scale(domain=[-nodes["back"].max() - 0.3, 0.3]),
@@ -196,9 +195,8 @@ def follow_the_money() -> None:
     chart = dots
     if len(nodes) <= 16:
         chart += alt.Chart(nodes).mark_text(dy=-15, color=INK).encode(x, y, text="score:N")
-    if len(links):
-        chart = alt.Chart(links).mark_rule(color=GREY, opacity=0.6).encode(
-            x="x:Q", y="y:Q", x2="x2:Q", y2="y2:Q") + chart
+    if ends:
+        chart = alt.Chart(pd.DataFrame(ends)).mark_line(color=GREY, strokeWidth=1).encode(x, y, detail="link:N") + chart
     st.altair_chart(chart.properties(height=min(520, 140 + 26 * int(nodes.groupby("back").size().max()))))
 
 
@@ -227,8 +225,10 @@ def accuracy() -> None:
             rows.append({"Model": name, "Alerts that are right": r["all"]["precision"],
                          "Fraud found": r["all"]["recall"], "F1": r["all"]["f1"],
                          "F1, periods 35 to 42": r["35-42"]["f1"], "F1, periods 43 to 49": r["43-49"]["f1"]})
-    pct = st.column_config.NumberColumn(format="percent")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, column_config={"Alerts that are right": pct, "Fraud found": pct})
+    pct, two = st.column_config.NumberColumn(format="percent"), st.column_config.NumberColumn(format="%.2f")
+    st.dataframe(pd.DataFrame(rows).round(3), hide_index=True, column_config={
+        "Alerts that are right": pct, "Fraud found": pct, "F1": two, "F1, periods 35 to 42": two,
+        "F1, periods 43 to 49": two})
     st.markdown(
         "The original GraphSAGE was trained with the whole graph visible, including payments that come later. A "
         "stream cannot know those, so it loses accuracy the moment it is deployed. The models here were trained "
@@ -243,7 +243,7 @@ def accuracy() -> None:
         alt.X("period:O", title="Period (about two weeks each)", axis=alt.Axis(labelAngle=0)),
         alt.Y("value:Q", title="Average precision", scale=alt.Scale(domain=[0, 1]), axis=alt.Axis(tickCount=5)),
         alt.Color("name:N", title=None, scale=alt.Scale(domain=names, range=[BLUE, ORANGE]),
-                  legend=alt.Legend(orient="top")),
+                  legend=alt.Legend(orient="top", labelLimit=400)),
         alt.XOffset("name:N", sort=names),
         tooltip=[alt.Tooltip("period:O", title="Period"), alt.Tooltip("name:N", title="Model"),
                  alt.Tooltip("value:Q", title="Average precision", format=".2f"),

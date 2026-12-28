@@ -12,7 +12,7 @@ from collections import Counter, OrderedDict, deque
 
 import numpy as np
 import orjson
-from confluent_kafka import Consumer, TopicPartition
+from confluent_kafka import Consumer, KafkaException, TopicPartition
 
 from . import config as c
 from .messages import now_ms
@@ -227,10 +227,15 @@ def follow(view: View, stop: threading.Event) -> None:
     consumer = Consumer(c.kafka(**{"group.id": f"view-{time.time()}", "enable.auto.commit": False,
                                    "isolation.level": "read_committed", "fetch.wait.max.ms": 50}))
     topics = (c.SCORES, c.OUTCOMES, c.REJECTED)
-    view.begin(consumer.get_watermark_offsets(TopicPartition(c.PAYMENTS, 0), timeout=20)[0])
-    consumer.assign([TopicPartition(t, 0, 0) for t in topics])
+    while view.first is None:
+        try:
+            view.begin(consumer.get_watermark_offsets(TopicPartition(c.PAYMENTS, 0), timeout=20)[0])
+        except KafkaException as e:  # a topic that was created a moment ago has no leader yet
+            log.warning("waiting for the topics: %s", e)
+            time.sleep(0.5)
     while not stop.is_set():
-        for m in consumer.consume(500, timeout=0.05):
+        first = consumer.poll(0.25)
+        for m in [] if first is None else [first, *consumer.consume(499, timeout=0)]:
             if m.error():
                 log.warning("%s", m.error())
                 continue
