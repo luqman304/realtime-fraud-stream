@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11", cache: pip }
-      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -q "torch==2.15.*" --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -q -e . "gnn-fraud @ git+https://github.com/luqman304/gnn-fraud-detection"
       - run: gnnfraud prepare
       - run: python -u training/train.py --graph data/processed/elliptic.npz --jobs 4

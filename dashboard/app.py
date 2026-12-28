@@ -69,8 +69,7 @@ def line_chart(df: pd.DataFrame, series: dict[str, tuple[str, str]], unit: str) 
     long["name"] = long["key"].map({k: v[0] for k, v in series.items()})
     scale = alt.Scale(domain=[v[0] for v in series.values()], range=[v[1] for v in series.values()])
     legend = alt.Legend(title=None, orient="top", symbolType="stroke") if len(series) > 1 else None
-    every_two_minutes = {"interval": "minute", "step": 2}
-    x = alt.X("at:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, tickCount=every_two_minutes))
+    x = alt.X("at:T", title=None, axis=alt.Axis(format="%H:%M", grid=False, tickCount=5))
     y = alt.Y("value:Q", title=unit, axis=alt.Axis(tickCount=4), scale=alt.Scale(zero=True))
     lines = alt.Chart(long).mark_line(strokeWidth=2, interpolate="monotone").encode(
         x, y, alt.Color("name:N", scale=scale, legend=legend))
