@@ -103,7 +103,16 @@ def live() -> None:
     k[3].metric("Waiting", number(s["waiting"]), help="Payments on the topic without a committed score")
     k[4].metric("Alerts", number(s["alerts"]), help=f"Out of {s['scored']:,} payments since the stream started")
     k[5].metric("Lost or scored twice", number(s["skipped"] + s["answered_twice"]),
-                help="Every payment must get exactly one answer. Kill the scorer below and watch this number.")
+                help="Every payment must get exactly one answer. Kill the scorer with the button above and watch.")
+
+    if s["period"]:
+        period = int(s["period"].split("-")[1])
+        note = f"Now sending period {period} of periods 35 to 49."
+        if period >= 43:
+            note += " From period 43 on the models miss almost all fraud. The Accuracy tab shows why."
+        if s["running_for_s"] < 90:
+            note += " The stream has just started: the delay still counts payments that waited for Kafka to start."
+        st.caption(note)
 
     df = pd.DataFrame(timeline)
     df["at"] = pd.to_datetime(df["at"], unit="s", utc=True).dt.tz_convert(PARIS).dt.tz_localize(None)
