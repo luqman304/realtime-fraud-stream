@@ -116,7 +116,7 @@ class Scorer:
             if above is not None:
                 h2 = h2 + up1 @ above
             logits = self.head @ relu(h2) + self.head_bias
-            graph.append(1 / (1 + np.exp(logits[0] - logits[1])))
+            graph.append(1 / (1 + np.exp(np.clip(logits[0] - logits[1], -60, 60))))  # 60 is already 0 or 1
             rows.append(np.concatenate([features, raw, [np.float32(known)]]))
             counts.append((known, len(parents) - known))
         x = np.asarray(rows, np.float32)
