@@ -1,0 +1,9 @@
+FROM python:3.11-slim
+WORKDIR /app
+RUN pip install --no-cache-dir "streamlit>=1.41" "requests>=2.32" "altair>=5.4" "pandas>=2.2" && useradd --create-home app
+COPY dashboard ./dashboard
+COPY .streamlit ./.streamlit
+USER app
+ENV PYTHONUNBUFFERED=1 API_URL=http://localhost:8000
+EXPOSE 8501
+CMD ["sh", "-c", "streamlit run dashboard/app.py --server.port ${PORT:-8501} --server.address 0.0.0.0"]

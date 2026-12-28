@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: realtime-fraud-stream-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+  - type: web
+    name: realtime-fraud-stream
+    runtime: docker
+    dockerfilePath: ./Dockerfile.dashboard
+    plan: free
+    region: frankfurt
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: API_URL
+        value: https://realtime-fraud-stream-api.onrender.com

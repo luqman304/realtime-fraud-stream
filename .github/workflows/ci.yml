@@ -1,0 +1,66 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -q -e ".[dev]"
+      - run: ruff check .
+      - run: pytest -q
+
+  kafka:
+    name: crash test and full replay on a real broker
+    runs-on: ubuntu-latest
+    services:
+      kafka:
+        image: apache/kafka:4.4.0
+        ports: ["9092:9092"]
+    env: { KAFKA_BOOTSTRAP: "localhost:9092" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -q -e ".[dev]"
+      - run: pytest -q -m kafka
+      - name: Empty the topics again
+        run: docker exec ${{ job.services.kafka.id }} /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --delete --topic "payments|scores|alerts|outcomes|rejected|control"
+      - run: python -m fraud_stream.replay data/replay.npz
+      - run: python tools/full_replay.py results/full_replay.json
+      - uses: actions/upload-artifact@v4
+        with: { name: full-replay, path: results/full_replay.json }
+
+  small-container:
+    name: everything in 512 MB and a tenth of a processor
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -t stream .
+      - run: docker build -q -t dashboard -f Dockerfile.dashboard .
+      - run: docker run -d --name stream --memory 512m --memory-swap 512m --cpus 0.1 -p 8000:8000 stream
+      - run: python tools/watch_container.py http://localhost:8000 results/small_container.json
+      - if: always()
+        run: |
+          docker stats --no-stream stream
+          docker inspect stream --format 'killed for memory: {{.State.OOMKilled}}, status: {{.State.Status}}'
+          docker exec stream sh -c 'for p in /proc/[0-9]*; do echo "$(grep VmRSS $p/status 2>/dev/null) $(tr "\0" " " < $p/cmdline 2>/dev/null | cut -c1-80)"; done' || true
+          docker logs stream 2>&1 | tail -60
+      - uses: actions/upload-artifact@v4
+        with: { name: small-container, path: results/small_container.json }
+
+  compose:
+    name: docker compose with two scorers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --quiet-pull
+      - run: python tools/watch_container.py http://localhost:8000
+      - run: curl -sf http://localhost:8501/_stcore/health
+      - if: always()
+        run: docker compose ps; docker compose logs --tail 25 scorer-1 scorer-2 producer api

@@ -1,0 +1,17 @@
+# Train and measure from nothing: download the data, train, export. The result is an artifact, committed by hand.
+name: train
+on: workflow_dispatch
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -q -e . "gnn-fraud @ git+https://github.com/luqman304/gnn-fraud-detection"
+      - run: gnnfraud prepare
+      - run: python -u training/train.py --graph data/processed/elliptic.npz --jobs 4
+      - uses: actions/upload-artifact@v4
+        with: { name: models, path: "models/*\ntests/parity.npz" }
