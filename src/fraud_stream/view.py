@@ -233,6 +233,7 @@ def follow(view: View, stop: threading.Event) -> None:
         except KafkaException as e:  # a topic that was created a moment ago has no leader yet
             log.warning("waiting for the topics: %s", e)
             time.sleep(0.5)
+    consumer.assign([TopicPartition(t, 0, 0) for t in topics])
     while not stop.is_set():
         first = consumer.poll(0.25)
         for m in [] if first is None else [first, *consumer.consume(499, timeout=0)]:

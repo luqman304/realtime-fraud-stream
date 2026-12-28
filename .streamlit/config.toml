@@ -5,5 +5,7 @@ gatherUsageStats = false
 [client]
 toolbarMode = "minimal"
 showErrorDetails = "none"
-[theme]
+[theme.light]
 primaryColor = "#257de0"
+[theme.dark]
+primaryColor = "#338ced"

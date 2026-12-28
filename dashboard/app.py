@@ -164,6 +164,7 @@ def follow_the_money() -> None:
         if not alerts:
             st.info("No alert with earlier payments yet.")
             return
+        alerts.sort(key=lambda a: -a["parents"])
         c = st.columns([3, 1], vertical_alignment="bottom")
         names = {a["tx_id"]: f"{a['tx_id']}, score {a['fraud']:.2f}, spends from {a['parents']}" for a in alerts}
         chosen = c[0].selectbox("Alert", list(names), format_func=names.get)
