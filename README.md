@@ -6,6 +6,8 @@ work and no payment is lost or scored twice.
 
 **Live: https://realtime-fraud-stream.onrender.com** · API: https://realtime-fraud-stream-api.onrender.com/docs
 
+![The live site soon after its scorer was killed: a new one took over in 3.2 s and no payment was lost](docs/live.jpg)
+
 The page has buttons to kill the scorer, send 1,000 payments at once, break the feed and send unreadable messages.
 Both services run on a free host that sleeps when nobody is watching, so the first visit takes about a minute.
 
@@ -21,7 +23,7 @@ Measured on the 67,504 payments of periods 35 to 49. No model saw them before.
 | The same on the live site, 28 December 2026 | 11 ms median, 46 ms for 95% |
 | Highest speed, one scorer on a GitHub runner | 6,400 to 8,300 payments per second over four runs |
 | Payments lost or scored twice, with the scorer killed in the middle of a transaction | 0 |
-| Silence after the scorer is killed, five times, live and in CI | 2.7 to 5.3 s |
+| Silence after the scorer is killed, four times on the live site, 29 December 2026 | 3.2 to 4.4 s |
 | Alerts with a known outcome that were right / known fraud found, all 15 periods | 94% / 71% |
 | The same before the market shutdown, periods 35 to 42 | 97% / 84% |
 
@@ -80,7 +82,10 @@ flowchart LR
 - **Exactly once.** Scores, alerts and the position in `payments` are written in one Kafka transaction. A scorer that
   dies halfway leaves nothing behind, and the next one starts at the first payment without a result.
 - **Memory comes from the log.** What the models remember about earlier payments is not saved anywhere. A new scorer
-  reads the topic again up to its position before it scores anything.
+  reads the topic again up to its position before it scores anything. Payments of different periods are never connected,
+  so each commit notes where the oldest period still open begins, and only that part is read. The first version read
+  everything, so recovery grew with uptime: 11 to 13 s after an hour awake. Now it was 3.2 s with 1,100 payments to read
+  and 4.4 s with 4,200. The most it can be is about 9,000, which should take about 6 s (estimated, not measured).
 - **One partition for payments.** A payment is scored from the payments it spends, so order matters, and Kafka only
   keeps order inside a partition. One scorer handles far more than the real Bitcoin network needs. To grow, the key would
   be the network or currency, never the payment.
