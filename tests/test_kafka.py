@@ -25,7 +25,8 @@ pytestmark = [pytest.mark.kafka, pytest.mark.skipif("KAFKA_BOOTSTRAP" not in os.
 
 def start_scorer(name="scorer-1"):
     return subprocess.Popen([sys.executable, "-m", "fraud_stream.scorer"],
-                            env=os.environ | {"SCORER_NAME": name, "MAX_BATCH": "40", "SESSION_TIMEOUT_MS": "6000"})
+                            env=os.environ | {"SCORER_NAME": name, "MAX_BATCH": "40", "SESSION_TIMEOUT_MS": "6000",
+                                              "OPEN_FOR": "40"})
 
 
 def read(topic, until, timeout=60):
@@ -77,6 +78,12 @@ def test_killed_scorers_lose_nothing_and_repeat_nothing(small_replay):
     finally:
         for p in running:
             p.kill()
+
+    # The next one would read only the period still open: it began after the n payments and the broken message.
+    group = Consumer(c.kafka(**{"group.id": "scorer"}))
+    [kept] = group.committed([TopicPartition(c.PAYMENTS, 0)], timeout=20)
+    group.close()
+    assert (kept.offset, kept.metadata) == (n + 51, str(n + 1))
 
     assert [s["offset"] for s in scores] == list(range(n))  # all, once, in order
     assert len(scores_after) == n + 50

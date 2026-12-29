@@ -4,7 +4,8 @@ Scores, alerts and the consumer position are written in one Kafka transaction. I
 transaction is thrown away, and the next process starts again from the last position that was committed, so a
 payment is never skipped and never scored twice for a reader that only reads committed data.
 
-What the models remember about earlier payments is not saved anywhere: it is rebuilt from the topic itself.
+What the models remember about earlier payments is not saved anywhere: it is rebuilt from the topic itself. Each commit
+notes where the oldest period still open begins, so only that part is read again, however long the stream has run.
 """
 
 from __future__ import annotations
@@ -32,10 +33,26 @@ from .producer import create_topics
 
 log = logging.getLogger("scorer")
 MAX_BATCH = int(os.environ.get("MAX_BATCH", 500))
+OPEN_FOR = int(os.environ.get("OPEN_FOR", 2_000))  # payments; more than the experiments can put between two live ones
 
 
-def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
-    """Read the payments before the committed position again, to remember them. Returns (offset, payments read)."""
+class OpenPeriods:
+    """Where the periods that may still receive payments begin. Payments of different periods are never connected, so
+    nothing before the oldest of these is needed again."""
+
+    def __init__(self):
+        self.span: dict[str, list[int]] = {}  # period: first and latest offset
+
+    def add(self, period: str, offset: int) -> None:
+        self.span.setdefault(period, [offset, offset])[1] = offset
+
+    def begin(self, position: int) -> int:
+        self.span = {p: s for p, s in self.span.items() if s[1] >= position - OPEN_FOR}
+        return min((first for first, _ in self.span.values()), default=position)
+
+
+def rebuild(models: Scorer, partition: TopicPartition, periods: OpenPeriods) -> tuple[int, int]:
+    """Read the open periods up to the committed position again, to remember them. Returns (offset, payments read)."""
     reader = Consumer(c.kafka(**{"group.id": "rebuild", "enable.auto.commit": False,
                                  "isolation.level": "read_committed", "enable.partition.eof": True}))
     try:
@@ -43,6 +60,8 @@ def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
         if partition.offset in (OFFSET_INVALID, OFFSET_BEGINNING) or partition.offset < 0:
             return start, 0
         models.reset()
+        if (partition.metadata or "").isdigit():  # without the note, everything the topic still holds is read
+            start = max(start, int(partition.metadata))
         reader.assign([TopicPartition(partition.topic, partition.partition, start)])
         read, position = 0, start
         while position < partition.offset:
@@ -58,6 +77,7 @@ def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
                 except Rejected:
                     continue
                 models.remember(p["period"], p["tx_id"], p["features"], p["parents"])
+                periods.add(p["period"], m.offset())
                 read += 1
         return partition.offset, read
     finally:
@@ -67,7 +87,7 @@ def rebuild(models: Scorer, partition: TopicPartition) -> tuple[int, int]:
 class Service:
     def __init__(self, name: str | None = None):
         self.name = name or os.environ.get("SCORER_NAME", "scorer-1")
-        self.models = Scorer(c.MODELS)
+        self.models, self.periods = Scorer(c.MODELS), OpenPeriods()
         # A fixed member name lets a restarted scorer take its partition back at once.
         self.consumer = Consumer(c.kafka(**{
             "group.id": "scorer", "group.instance.id": self.name, "client.id": self.name,
@@ -92,8 +112,8 @@ class Service:
         self.producer.init_transactions(30)
         committed = consumer.committed(partitions, timeout=20)
         for p in committed:
-            t = time.perf_counter()
-            p.offset, read = rebuild(self.models, p)
+            t, self.periods = time.perf_counter(), OpenPeriods()
+            p.offset, read = rebuild(self.models, p, self.periods)
             log.info("took over %s at offset %s, rebuilt %s payments in %.2f s",
                      p.topic, p.offset, read, time.perf_counter() - t)
         consumer.assign(committed)
@@ -147,9 +167,11 @@ class Service:
             log.warning("crash requested: dying in the middle of a transaction of %s payments", len(batch))
             os.kill(os.getpid(), signal.SIGKILL)
             os._exit(137)  # process number 1 of a container ignores its own signal
-        last = batch[-1]
+        for m, p in good:
+            self.periods.add(p["period"], m.offset())
+        last, position = batch[-1], batch[-1].offset() + 1
         self.producer.send_offsets_to_transaction(
-            [TopicPartition(last.topic(), last.partition(), last.offset() + 1)],
+            [TopicPartition(last.topic(), last.partition(), position, str(self.periods.begin(position)))],
             self.consumer.consumer_group_metadata(), 20)
         self.producer.commit_transaction(20)
 

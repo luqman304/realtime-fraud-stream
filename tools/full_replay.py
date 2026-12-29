@@ -40,6 +40,17 @@ def main() -> None:
     while len(scores) < n and time.perf_counter() - t < 600:
         scores += [orjson.loads(m.value()) for m in reader.consume(2000, 0.5) if not m.error()]
     seconds = time.perf_counter() - t
+
+    # Pull the plug after all of it, and see how long the next payment waits for a new scorer.
+    scorer.kill()
+    scorer.wait(20)
+    killed = time.perf_counter()
+    replay.send(n - 1, replay.period_of(n - 1), "burst", n)
+    replay.producer.flush(10)
+    scorer = subprocess.Popen([sys.executable, "-m", "fraud_stream.scorer"])
+    while not (after := [m for m in reader.consume(1, 1.0) if not m.error()]) and time.perf_counter() - killed < 90:
+        pass
+    takeover = time.perf_counter() - killed
     scorer.terminate()
     scorer.wait(20)
 
@@ -56,7 +67,8 @@ def main() -> None:
     precision, recall = caught / (caught + wrong), caught / (y == 1).sum()
     out = {
         "payments": n, "scored": len(scores), "in_order_once_each": ids_ok, "seconds": round(seconds, 1),
-        "payments_per_second": round(len(scores) / seconds), "alerts": int(alert.sum()),
+        "payments_per_second": round(len(scores) / seconds), "takeover_seconds": round(takeover, 1),
+        "alerts": int(alert.sum()),
         "model_ms_per_payment": round(float(np.median([s["model_ms"] for s in scores])), 3),
         "precision": round(float(precision), 4), "recall": round(float(recall), 4),
         "f1": round(float(2 * precision * recall / (precision + recall)), 4),
@@ -66,6 +78,8 @@ def main() -> None:
     Path(sys.argv[1]).write_text(json.dumps(out, indent=1))
     print(json.dumps(out, indent=1))
     offline = json.loads((c.MODELS / "meta.json").read_text())["results"]["Served blend, the seed in use"]["all"]
+    if not after:
+        sys.exit("no scorer took over")
     if not ids_ok or abs(out["f1"] - offline["f1"]) > 0.001:
         sys.exit(f"the stream does not match the offline measurement: {offline}")
 
